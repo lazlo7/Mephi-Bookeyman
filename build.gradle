@@ -5,7 +5,9 @@ plugins {
 
 subprojects {
     apply plugin: 'java'
-    apply plugin: 'org.springframework.boot'
+    if (name != 'api-common') {
+        apply plugin: 'org.springframework.boot'
+    }
     apply plugin: 'com.diffplug.spotless'
 
     group = 'ru.mephi.bookeyman'

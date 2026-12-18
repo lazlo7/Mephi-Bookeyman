@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: booking-service
+  datasource:
+    url: jdbc:h2:mem:booking
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
 
 eureka:
   client:
