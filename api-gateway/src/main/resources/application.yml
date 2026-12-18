@@ -1,0 +1,39 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: users
+              uri: lb://booking-service
+              predicates:
+                - Path=/api/users/**
+              filters:
+                - RewritePath=^/api/users(?<suffix>/.*)?$, /user$\{suffix}
+            - id: booking-history
+              uri: lb://booking-service
+              predicates:
+                - Path=/api/bookings
+                - Method=GET
+              filters:
+                - SetPath=/bookings
+            - id: booking
+              uri: lb://booking-service
+              predicates:
+                - Path=/api/bookings,/api/bookings/{id}
+              filters:
+                - RewritePath=^/api/bookings(?<suffix>/.*)?$, /booking$\{suffix}
+            - id: hotels-and-rooms
+              uri: lb://hotel-service
+              predicates:
+                - Path=/api/hotels/**,/api/rooms,/api/rooms/*
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}

@@ -1,0 +1,3 @@
+rootProject.name = 'mephi-bookeyman'
+
+include 'eureka-server', 'api-gateway', 'booking-service', 'hotel-service'
