@@ -63,4 +63,12 @@ public class Room {
     public long getTimesBooked() {
         return timesBooked;
     }
+
+    void recordBooking() {
+        timesBooked++;
+    }
+
+    void cancelBooking() {
+        timesBooked--;
+    }
 }

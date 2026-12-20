@@ -2,6 +2,7 @@ package ru.mephi.bookeyman.hotel.catalog;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -12,7 +13,8 @@ import ru.mephi.bookeyman.common.ApiError;
 public class CatalogExceptionHandler {
     @ExceptionHandler({
         DataIntegrityViolationException.class,
-        OptimisticLockingFailureException.class
+        OptimisticLockingFailureException.class,
+        PessimisticLockingFailureException.class
     })
     @ResponseStatus(HttpStatus.CONFLICT)
     public ApiError conflict() {

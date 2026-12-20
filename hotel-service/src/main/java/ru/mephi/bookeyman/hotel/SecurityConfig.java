@@ -1,6 +1,7 @@
 package ru.mephi.bookeyman.hotel;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,7 +22,7 @@ public class SecurityConfig {
     @Bean
     JwtDecoder jwtDecoder(@Value("${JWT_SECRET}") String secret) {
         var decoder = NimbusJwtDecoder.withSecretKey(JwtSupport.key(secret)).build();
-        decoder.setJwtValidator(JwtSupport.validator());
+        decoder.setJwtValidator(JwtSupport.validator(Set.of("ADMIN", "USER", "INTERNAL")));
         return decoder;
     }
 

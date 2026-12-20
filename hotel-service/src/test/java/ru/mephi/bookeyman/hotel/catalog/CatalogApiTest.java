@@ -1,6 +1,5 @@
 package ru.mephi.bookeyman.hotel.catalog;
 
-import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,46 +8,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
-import java.time.Instant;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.JwsHeader;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import ru.mephi.bookeyman.common.JwtSupport;
 import ru.mephi.bookeyman.hotel.catalog.CatalogDtos.CreateHotel;
 import ru.mephi.bookeyman.hotel.catalog.CatalogDtos.CreateRoom;
 
-@SpringBootTest(properties = {"eureka.client.enabled=false", "JWT_SECRET=" + CatalogApiTest.SECRET})
-@AutoConfigureMockMvc
-class CatalogApiTest {
-    static final String SECRET = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
-    private static final String HOTELS = "/api/hotels";
-    private static final String ROOMS = "/api/rooms";
-    private static final String ADMIN = bearer("ADMIN");
-    private static final String USER = bearer("USER");
-
-    @Autowired MockMvc mvc;
-    @Autowired ObjectMapper json;
-    @Autowired HotelRepository hotels;
-    @Autowired RoomRepository rooms;
-
-    @BeforeEach
-    void reset() {
-        rooms.deleteAllInBatch();
-        hotels.deleteAllInBatch();
-    }
-
+class CatalogApiTest extends HotelApiTest {
     @Test
     void adminManagesHotelAndUserCanReadIt() throws Exception {
         long id = create(HOTELS, new CreateHotel("Park", "Main Street"));
@@ -192,36 +156,5 @@ class CatalogApiTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.status").value(400));
         }
-    }
-
-    private ResultActions send(String token, MockHttpServletRequestBuilder request)
-            throws Exception {
-        return mvc.perform(request.header(AUTHORIZATION, token));
-    }
-
-    private long create(String path, Object body) throws Exception {
-        var result =
-                send(
-                                ADMIN,
-                                post(path)
-                                        .contentType(APPLICATION_JSON)
-                                        .content(json.writeValueAsBytes(body)))
-                        .andExpect(status().isCreated())
-                        .andReturn();
-        return json.readTree(result.getResponse().getContentAsByteArray()).get("id").asLong();
-    }
-
-    private static String bearer(String role) {
-        var encoder = new NimbusJwtEncoder(new ImmutableSecret<>(JwtSupport.key(SECRET)));
-        var claims =
-                JwtClaimsSet.builder()
-                        .issuer(JwtSupport.ISSUER)
-                        .subject("test")
-                        .expiresAt(Instant.now().plusSeconds(3600))
-                        .claim("role", role)
-                        .build();
-        var header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return "Bearer "
-                + encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 }

@@ -2,6 +2,7 @@ package ru.mephi.bookeyman.common;
 
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Set;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -26,12 +27,16 @@ public final class JwtSupport {
     }
 
     public static OAuth2TokenValidator<Jwt> validator() {
+        return validator(Set.of("ADMIN", "USER"));
+    }
+
+    public static OAuth2TokenValidator<Jwt> validator(Set<String> roles) {
         return new DelegatingOAuth2TokenValidator<>(
                 new JwtTimestampValidator(Duration.ZERO),
                 new JwtIssuerValidator(ISSUER),
                 new JwtClaimValidator<>("exp", value -> value != null),
                 new JwtClaimValidator<String>("sub", value -> value != null && !value.isBlank()),
                 new JwtClaimValidator<String>(
-                        "role", role -> "ADMIN".equals(role) || "USER".equals(role)));
+                        "role", role -> role != null && roles.contains(role)));
     }
 }

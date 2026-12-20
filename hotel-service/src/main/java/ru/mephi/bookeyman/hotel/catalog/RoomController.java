@@ -2,6 +2,7 @@ package ru.mephi.bookeyman.hotel.catalog;
 
 import jakarta.validation.Valid;
 import java.util.Set;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PostAuthorize;
@@ -37,8 +38,28 @@ public class RoomController {
     public PagedModel<RoomResponse> list(
             @RequestParam(required = false) Long hotelId,
             @RequestParam(defaultValue = "true") boolean available,
+            @ModelAttribute StayDates dates,
             @ModelAttribute PageQuery page) {
-        return new PagedModel<>(rooms.list(hotelId, available, page.toPageRequest(SORT_FIELDS)));
+        return new PagedModel<>(
+                rooms.list(hotelId, available, dates, page.toPageRequest(SORT_FIELDS)));
+    }
+
+    @GetMapping("/recommend")
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    public PagedModel<RoomResponse> recommend(
+            @RequestParam(required = false) Long hotelId,
+            @ModelAttribute StayDates dates,
+            @ModelAttribute PageQuery page) {
+        return new PagedModel<>(
+                rooms.list(hotelId, true, dates, page.toPageRequest(Sort.by("timesBooked", "id"))));
+    }
+
+    @GetMapping("/statistics")
+    public PagedModel<RoomStatistics> statistics(
+            @RequestParam(required = false) Long hotelId,
+            @ModelAttribute StayDates dates,
+            @ModelAttribute PageQuery page) {
+        return new PagedModel<>(rooms.statistics(hotelId, dates, page.toPageRequest(SORT_FIELDS)));
     }
 
     @GetMapping("/{id}")
