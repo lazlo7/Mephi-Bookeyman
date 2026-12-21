@@ -75,6 +75,11 @@ public class UserService {
     @Transactional
     public void delete(UUID id) {
         users.delete(get(id));
+        try {
+            users.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "User has booking history", ex);
+        }
     }
 
     private User save(User user) {

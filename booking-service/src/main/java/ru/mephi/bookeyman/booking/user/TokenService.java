@@ -30,8 +30,23 @@ public class TokenService {
                         .claim("role", user.getRole().name())
                         .claim("version", user.getVersion())
                         .build();
+        return new TokenResponse(sign(claims));
+    }
+
+    public String issueServiceToken() {
+        Instant now = Instant.now();
+        return sign(
+                JwtClaimsSet.builder()
+                        .issuer(JwtSupport.ISSUER)
+                        .subject(JwtSupport.ISSUER)
+                        .issuedAt(now)
+                        .expiresAt(now.plusSeconds(60))
+                        .claim("role", "INTERNAL")
+                        .build());
+    }
+
+    private String sign(JwtClaimsSet claims) {
         var header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return new TokenResponse(
-                encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue());
+        return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 }
