@@ -4,8 +4,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
+import org.slf4j.MDC;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -13,6 +14,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import ru.mephi.bookeyman.booking.user.TokenService;
+import ru.mephi.bookeyman.common.Correlation;
 
 @Component
 public class HotelClient {
@@ -28,14 +30,18 @@ public class HotelClient {
 
     private final RestClient client;
     private final TokenService tokens;
+    private final HotelCalls requests = new HotelCalls("hotel");
+    private final HotelCalls releases = new HotelCalls("release");
 
     public HotelClient(@LoadBalanced RestClient.Builder builder, TokenService tokens) {
-        this.client = builder.build();
+        this.client =
+                builder.defaultRequest(request -> request.headers(HotelClient::propagateIds))
+                        .build();
         this.tokens = tokens;
     }
 
     public Recommendations recommend(CreateBooking request, String userToken, int page) {
-        return call(
+        return requests.call(
                 () -> {
                     var result =
                             client.get()
@@ -65,7 +71,7 @@ public class HotelClient {
     }
 
     public boolean confirm(BookingResponse booking) {
-        return call(
+        return requests.call(
                 () -> {
                     try {
                         client.post()
@@ -91,7 +97,7 @@ public class HotelClient {
     }
 
     public void release(BookingResponse booking) {
-        call(
+        releases.call(
                 () ->
                         client.post()
                                 .uri("/api/rooms/{id}/release", booking.roomId())
@@ -103,12 +109,9 @@ public class HotelClient {
                                 .toBodilessEntity());
     }
 
-    private <T> T call(Supplier<T> request) {
-        try {
-            return request.get();
-        } catch (RestClientException | IllegalStateException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "Hotel service unavailable", ex);
-        }
+    private static void propagateIds(HttpHeaders headers) {
+        headers.set(Correlation.REQUEST_HEADER, MDC.get("requestId"));
+        headers.set(Correlation.TRACE_HEADER, MDC.get("traceId"));
+        headers.set(Correlation.BOOKING_HEADER, MDC.get("bookingId"));
     }
 }

@@ -21,11 +21,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.SocketTimeoutException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +42,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseActions;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
@@ -83,6 +90,8 @@ class BookingApiTest {
     @Autowired UserRepository users;
     @Autowired UserService accounts;
     @Autowired TokenService tokens;
+    @Autowired ReleaseRecovery recovery;
+    @Autowired BookingStore store;
     private String user;
     private UUID userId;
 
@@ -185,7 +194,9 @@ class BookingApiTest {
 
     @Test
     void lostConfirmationResponseTriggersCompensationForSameBooking() throws Exception {
-        confirm(1).andRespond(withException(new SocketTimeoutException()));
+        for (int i = 0; i < 3; i++) {
+            confirm(1).andRespond(withException(new SocketTimeoutException()));
+        }
         release()
                 .andExpect(
                         request ->
@@ -200,8 +211,8 @@ class BookingApiTest {
 
     @Test
     void failedCompensationCanBeRetriedByCancellingAgain() throws Exception {
-        confirm(1).andRespond(withStatus(SERVICE_UNAVAILABLE));
-        release().andRespond(withStatus(SERVICE_UNAVAILABLE));
+        for (int i = 0; i < 3; i++) confirm(1).andRespond(withStatus(SERVICE_UNAVAILABLE));
+        for (int i = 0; i < 3; i++) release().andRespond(withStatus(SERVICE_UNAVAILABLE));
         release().andRespond(withNoContent());
         create(MANUAL).andExpect(status().isServiceUnavailable());
         var failed = bookings.findAll().getFirst();
@@ -248,6 +259,163 @@ class BookingApiTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/bookings")).andExpect(status().isUnauthorized());
         assertThat(bookings.count()).isZero();
+    }
+
+    @Test
+    void replaysUseOriginalInputsAndNeverCreateAnotherBooking() throws Exception {
+        recommendations(0)
+                .andRespond(
+                        withSuccess(
+                                """
+                {"content":[{"id":7}],"page":{"totalPages":1}}
+                """,
+                                APPLICATION_JSON));
+        confirm(7).andRespond(withNoContent());
+        create(AUTO, "auto-1").andExpect(status().isCreated());
+        var id = onlyBooking().id();
+        create(new CreateBooking(true, null, 2L, START, END), "auto-1")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.roomId").value(7));
+        create(new CreateBooking(true, null, 3L, START, END), "auto-1")
+                .andExpect(status().isConflict());
+        create(MANUAL, "auto-1").andExpect(status().isConflict());
+        assertThat(bookings.count()).isOne();
+    }
+
+    @Test
+    void sameRequestIdIsIndependentForDifferentUsers() throws Exception {
+        confirm(1).andRespond(withNoContent());
+        confirm(1).andRespond(withStatus(CONFLICT));
+        create(MANUAL, "key").andExpect(status().isCreated());
+        user = token("second", Role.USER);
+        create(MANUAL, "key").andExpect(status().isConflict());
+        create(MANUAL, "key")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(bookings.count()).isEqualTo(2);
+    }
+
+    @Test
+    void simultaneousRequestsShareOnePendingBookingAndOneHotelCall() throws Exception {
+        var hotelCalled = new CountDownLatch(1);
+        var unblock = new CountDownLatch(1);
+        confirm(1)
+                .andRespond(
+                        request -> {
+                            hotelCalled.countDown();
+                            try {
+                                assertThat(unblock.await(10, TimeUnit.SECONDS)).isTrue();
+                            } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                                throw new AssertionError(ex);
+                            }
+                            return withNoContent().createResponse(request);
+                        });
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            var results = new ExecutorCompletionService<MvcResult>(pool);
+            for (int i = 0; i < 8; i++) {
+                results.submit(() -> create(MANUAL, "concurrent").andReturn());
+            }
+            try {
+                assertThat(hotelCalled.await(5, TimeUnit.SECONDS)).isTrue();
+                String id = onlyBooking().id().toString();
+                for (int i = 0; i < 7; i++) {
+                    var response = results.poll(5, TimeUnit.SECONDS).get().getResponse();
+                    assertThat(response.getStatus()).isEqualTo(202);
+                    assertThat(json.readTree(response.getContentAsByteArray()).get("id").asText())
+                            .isEqualTo(id);
+                }
+            } finally {
+                unblock.countDown();
+            }
+            assertThat(results.poll(5, TimeUnit.SECONDS).get().getResponse().getStatus())
+                    .isEqualTo(201);
+        }
+        assertThat(onlyBooking().status()).isEqualTo(BookingStatus.CONFIRMED);
+    }
+
+    @Test
+    void transientFailuresKeepRequestTraceAndBookingIds() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            var call =
+                    confirm(1)
+                            .andExpect(header("X-Request-Id", "request-1"))
+                            .andExpect(header("X-Trace-Id", "trace-1"))
+                            .andExpect(
+                                    req ->
+                                            assertThat(req.getHeaders().getFirst("X-Booking-Id"))
+                                                    .isEqualTo(onlyBooking().id().toString()));
+            if (i == 0) call.andRespond(withException(new SocketTimeoutException()));
+            if (i == 1) call.andRespond(withStatus(SERVICE_UNAVAILABLE));
+            if (i == 2) call.andRespond(withNoContent());
+        }
+        var response =
+                create(MANUAL, "request-1")
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse();
+        assertThat(response.getHeader("X-Trace-Id")).isEqualTo("trace-1");
+        assertThat(response.getHeader("X-Request-Id")).isEqualTo("request-1");
+        assertThat(MDC.get("bookingId")).isNull();
+        assertThat(MDC.get("traceId")).isNull();
+        assertThat(MDC.get("requestId")).isNull();
+        create(MANUAL, "invalid id").andExpect(status().isBadRequest());
+        assertThat(bookings.count()).isOne();
+    }
+
+    @Test
+    void backgroundReleaseRestoresCorrelationAndStopsAfterSuccess() throws Exception {
+        confirm(1).andRespond(withNoContent());
+        for (int i = 0; i < 3; i++) release().andRespond(withStatus(SERVICE_UNAVAILABLE));
+        release()
+                .andExpect(header("X-Request-Id", "recovery"))
+                .andExpect(header("X-Trace-Id", "trace-1"))
+                .andRespond(withNoContent());
+        create(MANUAL, "recovery").andExpect(status().isCreated());
+        mvc.perform(delete("/booking/{id}", onlyBooking().id()).header(AUTHORIZATION, user))
+                .andExpect(status().isServiceUnavailable());
+        assertThat(bookings.findAll().getFirst().needsRelease()).isTrue();
+        recovery.recoverDue(Instant.now().plusSeconds(60));
+        assertThat(bookings.findAll().getFirst().needsRelease()).isFalse();
+        recovery.recoverDue(Instant.now().plusSeconds(120));
+    }
+
+    @Test
+    void permanentReleaseRejectionDoesNotRunInBackground() throws Exception {
+        confirm(1).andRespond(withNoContent());
+        release().andRespond(withStatus(CONFLICT));
+        create(MANUAL).andExpect(status().isCreated());
+        mvc.perform(delete("/booking/{id}", onlyBooking().id()).header(AUTHORIZATION, user))
+                .andExpect(status().isServiceUnavailable());
+        recovery.recoverDue(Instant.now().plusSeconds(120));
+        assertThat(bookings.findAll().getFirst().needsRelease()).isTrue();
+    }
+
+    @Test
+    void recoveryClaimsAreSpacedAndBounded() throws Exception {
+        confirm(1).andRespond(withNoContent());
+        create(MANUAL).andExpect(status().isCreated());
+        store.cancel(onlyBooking().id(), userId);
+        var now = Instant.now();
+        assertThat(store.claimReleases(now)).isEmpty();
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            var later = now.plusSeconds(attempt * 60L);
+            assertThat(store.claimReleases(later)).hasSize(1);
+            assertThat(store.claimReleases(later)).isEmpty();
+        }
+        assertThat(store.claimReleases(now.plusSeconds(600))).isEmpty();
+        assertThat(bookings.findAll().getFirst().needsRelease()).isTrue();
+    }
+
+    private ResultActions create(CreateBooking request, String key) throws Exception {
+        return mvc.perform(
+                post("/booking")
+                        .header(AUTHORIZATION, user)
+                        .header("X-Request-Id", key)
+                        .header("X-Trace-Id", "trace-1")
+                        .contentType(APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(request)));
     }
 
     private String token(String name, Role role) {

@@ -1,5 +1,7 @@
 package ru.mephi.bookeyman.booking.reservation;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import ru.mephi.bookeyman.booking.user.UserRepository;
+import ru.mephi.bookeyman.common.Correlation;
 
 @Service
 @Transactional
@@ -21,8 +24,31 @@ public class BookingStore {
         this.users = users;
     }
 
-    public BookingResponse start(UUID userId, CreateBooking request) {
-        return bookings.save(new Booking(users.getReferenceById(userId), request)).response();
+    public BookingResult start(UUID userId, CreateBooking request, Correlation ids) {
+        // Serialize only the lookup and insert per user. No lock is held during Hotel calls.
+        var user =
+                users.findForUpdateById(userId)
+                        .orElseThrow(
+                                () ->
+                                        new ResponseStatusException(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "Account no longer exists"));
+        var existing = bookings.findByUserIdAndRequestId(userId, ids.requestId());
+        if (existing.isPresent()) {
+            if (!existing.get().matches(request)) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT, "Request ID already used for a different booking");
+            }
+            return new BookingResult(existing.get().response(), false);
+        }
+        request.validate();
+        return new BookingResult(bookings.save(new Booking(user, request, ids)).response(), true);
+    }
+
+    public List<Booking> claimReleases(Instant now) {
+        var due = bookings.findTop10ByNextReleaseAtLessThanEqualOrderByNextReleaseAt(now);
+        due.forEach(booking -> booking.startRetry(now));
+        return due;
     }
 
     public BookingResponse select(UUID id, long roomId) {
@@ -52,6 +78,10 @@ public class BookingStore {
 
     public void released(UUID id) {
         bookings.findForUpdateById(id).orElseThrow().released();
+    }
+
+    public void stopRetries(UUID id) {
+        bookings.findForUpdateById(id).orElseThrow().stopRetries();
     }
 
     @Transactional(readOnly = true)

@@ -24,10 +24,11 @@ import org.springframework.security.web.SecurityFilterChain;
 import ru.mephi.bookeyman.common.ApiExceptionHandler;
 import ru.mephi.bookeyman.common.JwtSupport;
 import ru.mephi.bookeyman.common.ServletSecurity;
+import ru.mephi.bookeyman.common.ServletTraceFilter;
 
 @Configuration
 @EnableMethodSecurity
-@Import(ApiExceptionHandler.class)
+@Import({ApiExceptionHandler.class, ServletTraceFilter.class})
 public class SecurityConfig {
     @Bean
     PasswordEncoder passwordEncoder() {

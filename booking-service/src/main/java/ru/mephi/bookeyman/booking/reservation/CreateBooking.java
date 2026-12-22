@@ -1,6 +1,5 @@
 package ru.mephi.bookeyman.booking.reservation;
 
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
 import org.springframework.http.HttpStatus;
@@ -10,9 +9,13 @@ public record CreateBooking(
         boolean autoSelect,
         Long roomId,
         Long hotelId,
-        @NotNull @FutureOrPresent LocalDate startDate,
+        @NotNull LocalDate startDate,
         @NotNull LocalDate endDate) {
     void validate() {
+        if (startDate.isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Check-in date is in the past");
+        }
         if (!startDate.isBefore(endDate)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Expected startDate before endDate");
