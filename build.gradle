@@ -3,6 +3,8 @@ plugins {
     id 'com.diffplug.spotless' version '7.0.2' apply false
 }
 
+ext.springdocVersion = '2.8.16'
+
 subprojects {
     apply plugin: 'java'
     if (name != 'api-common') {

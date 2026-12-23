@@ -37,6 +37,13 @@ public final class ServletSecurity {
                 .authorizeHttpRequests(
                         auth -> {
                             auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
+                            auth.requestMatchers(
+                                            HttpMethod.GET,
+                                            "/v3/api-docs/**",
+                                            "/v3/api-docs.yaml",
+                                            "/swagger-ui.html",
+                                            "/swagger-ui/**")
+                                    .permitAll();
                             if (publicPosts.length > 0) {
                                 auth.requestMatchers(HttpMethod.POST, publicPosts).permitAll();
                             }

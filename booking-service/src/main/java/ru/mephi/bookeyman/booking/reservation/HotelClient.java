@@ -18,9 +18,9 @@ import ru.mephi.bookeyman.common.Correlation;
 
 @Component
 public class HotelClient {
-    public record Room(long id) {}
+    public record Room(long id, long hotelId, String number, boolean available, long timesBooked) {}
 
-    public record PageInfo(int totalPages) {}
+    public record PageInfo(int number, int size, long totalElements, int totalPages) {}
 
     public record Recommendations(List<Room> content, PageInfo page) {}
 
@@ -40,7 +40,7 @@ public class HotelClient {
         this.tokens = tokens;
     }
 
-    public Recommendations recommend(CreateBooking request, String userToken, int page) {
+    public Recommendations recommend(CreateBooking request, String userToken, int page, int size) {
         return requests.call(
                 () -> {
                     var result =
@@ -58,7 +58,7 @@ public class HotelClient {
                                                             .queryParam(
                                                                     "endDate", request.endDate())
                                                             .queryParam("page", page)
-                                                            .queryParam("size", 100)
+                                                            .queryParam("size", size)
                                                             .build())
                                     .headers(headers -> headers.setBearerAuth(userToken))
                                     .retrieve()
@@ -112,6 +112,7 @@ public class HotelClient {
     private static void propagateIds(HttpHeaders headers) {
         headers.set(Correlation.REQUEST_HEADER, MDC.get("requestId"));
         headers.set(Correlation.TRACE_HEADER, MDC.get("traceId"));
-        headers.set(Correlation.BOOKING_HEADER, MDC.get("bookingId"));
+        String bookingId = MDC.get("bookingId");
+        if (bookingId != null) headers.set(Correlation.BOOKING_HEADER, bookingId);
     }
 }

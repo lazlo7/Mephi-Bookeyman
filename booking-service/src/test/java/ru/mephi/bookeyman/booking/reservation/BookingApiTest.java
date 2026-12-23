@@ -148,6 +148,52 @@ class BookingApiTest {
     }
 
     @Test
+    void bookingDocsExposeAuthenticationAndIdempotencyHeader() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/user/auth'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/booking'].post.security[0].bearerAuth").isArray())
+                .andExpect(
+                        jsonPath(
+                                "$.paths['/booking'].post.parameters[*].name",
+                                org.hamcrest.Matchers.contains("X-Request-Id")))
+                .andExpect(jsonPath("$.paths['/booking'].post.responses['201']").exists());
+    }
+
+    @Test
+    void recommendationsPreserveHotelOrderAndDoNotCreateABooking() throws Exception {
+        recommendations(0)
+                .andRespond(
+                        withSuccess(
+                                """
+                {"content":[{"id":7,"hotelId":2,"number":"101","available":true,"timesBooked":0},
+                            {"id":5,"hotelId":2,"number":"105","available":true,"timesBooked":3}],
+                 "page":{"size":100,"number":0,"totalElements":2,"totalPages":1}}
+                """,
+                                APPLICATION_JSON));
+        mvc.perform(
+                        get("/booking/recommend")
+                                .header(AUTHORIZATION, user)
+                                .param("hotelId", "2")
+                                .param("startDate", START.toString())
+                                .param("endDate", END.toString())
+                                .param("size", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(7))
+                .andExpect(jsonPath("$.content[1].timesBooked").value(3))
+                .andExpect(jsonPath("$.page.totalElements").value(2));
+        mvc.perform(
+                        get("/booking/recommend")
+                                .header(AUTHORIZATION, user)
+                                .param("startDate", END.toString())
+                                .param("endDate", START.toString()))
+                .andExpect(status().isBadRequest());
+        assertThat(bookings.count()).isZero();
+    }
+
+    @Test
     void automaticSelectionIgnoresRoomIdAndAdvancesAfterConflicts() throws Exception {
         recommendations(0)
                 .andRespond(

@@ -1,5 +1,6 @@
 package ru.mephi.bookeyman.hotel.catalog;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+@Hidden
 @RestController
 @RequestMapping("/api/rooms/{id}")
 @PreAuthorize("hasRole('INTERNAL') and authentication.name == 'booking-service'")

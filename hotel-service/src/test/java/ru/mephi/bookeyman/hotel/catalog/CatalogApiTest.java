@@ -14,6 +14,24 @@ import ru.mephi.bookeyman.hotel.catalog.CatalogDtos.CreateRoom;
 
 class CatalogApiTest extends HotelApiTest {
     @Test
+    void hotelDocsExposePublicFiltersAndExcludeServiceOperations() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath(
+                                "$.paths['/api/rooms/recommend'].get.parameters[*].name",
+                                org.hamcrest.Matchers.hasItems(
+                                        "startDate", "endDate", "hotelId", "size", "page")))
+                .andExpect(
+                        jsonPath("$.paths['/api/rooms/statistics'].get.security[0].bearerAuth")
+                                .isArray())
+                .andExpect(jsonPath("$.paths['/api/rooms/{id}/release']").doesNotExist())
+                .andExpect(
+                        jsonPath("$.paths['/api/rooms/{id}/confirm-availability']").doesNotExist());
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
     void adminManagesHotelAndUserCanReadIt() throws Exception {
         long id = create(HOTELS, new CreateHotel("Park", "Main Street"));
         send(

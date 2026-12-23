@@ -56,11 +56,17 @@ public class BookingService {
         }
     }
 
+    public HotelClient.Recommendations recommend(
+            CreateBooking request, String userToken, int page, int size) {
+        request.validate();
+        return hotel.recommend(request, userToken, page, size);
+    }
+
     private boolean confirmRecommended(UUID id, CreateBooking request, String userToken) {
         int page = 0;
         HotelClient.Recommendations candidates;
         do {
-            candidates = hotel.recommend(request, userToken, page);
+            candidates = hotel.recommend(request, userToken, page, 100);
             for (var candidate : candidates.content()) {
                 var booking = store.select(id, candidate.id());
                 try {
